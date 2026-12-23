@@ -1,0 +1,7 @@
+{
+  "name": "citerag-studio",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Hybrid RAG Doc Analyzer & Eval Studio with BM25 + Vector Retrieval and Gemini API"
+}

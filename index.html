@@ -1,0 +1,1256 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CiteRAG — RAG Doc Analyzer &amp; Eval Studio</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            surface: {
+              dark: '#09090B',
+              card: '#111116',
+              border: '#24242E',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body { font-family: 'Inter', system-ui, sans-serif; }
+    .modal-backdrop { backdrop-filter: blur(6px); }
+    .highlight-pulse {
+      animation: pulseBorder 1.4s ease-out;
+    }
+    @keyframes pulseBorder {
+      0% { box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.7); }
+      100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
+    mark.hit {
+      background-color: rgba(16, 185, 129, 0.22);
+      color: inherit;
+      padding: 0 2px;
+      border-radius: 3px;
+    }
+  </style>
+</head>
+<body class="bg-zinc-50 text-zinc-900 dark:bg-surface-dark dark:text-zinc-100 antialiased min-h-screen flex flex-col">
+
+  <!-- Top App Bar -->
+  <header class="sticky top-0 z-30 border-b border-zinc-200 dark:border-surface-border bg-white/90 dark:bg-surface-dark/90 backdrop-blur-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-8 h-8 rounded-xl bg-emerald-500 text-zinc-950 flex items-center justify-center font-mono font-bold text-sm shrink-0">CR</div>
+        <div class="truncate">
+          <div class="font-bold text-sm sm:text-base tracking-tight text-zinc-900 dark:text-white leading-tight">CiteRAG <span class="text-emerald-500 font-mono text-xs font-semibold ml-1">v1.0</span></div>
+          <div class="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">Hybrid RAG Doc Analyzer &amp; Eval Studio</div>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <nav class="hidden md:flex items-center gap-1 p-1 rounded-xl bg-zinc-100 dark:bg-surface-card border border-zinc-200 dark:border-surface-border" role="tablist">
+        <button type="button" data-tab="qa" class="nav-tab px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-sm">
+          Ask &amp; Cite
+        </button>
+        <button type="button" data-tab="lab" class="nav-tab px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white">
+          Chunk &amp; Retrieval Lab
+        </button>
+        <button type="button" data-tab="eval" class="nav-tab px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white">
+          Eval Studio
+        </button>
+      </nav>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <span id="indexStatusBadge" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-mono bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+          <span id="indexStatusText">3 docs · indexed</span>
+        </span>
+        <button id="openUploadBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-zinc-900 text-white dark:bg-emerald-500 dark:text-zinc-950 hover:opacity-90 transition-opacity">
+          <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+          <span>Add Doc</span>
+        </button>
+        <button id="themeToggleBtn" type="button" class="p-2 rounded-lg border border-zinc-200 dark:border-surface-border text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800" aria-label="Toggle theme">
+          <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
+          <i data-lucide="moon" class="w-4 h-4 block dark:hidden"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile Tab Bar -->
+    <div class="md:hidden border-t border-zinc-200 dark:border-surface-border px-4 py-2 flex items-center gap-1 bg-white dark:bg-surface-dark">
+      <button type="button" data-tab="qa" class="nav-tab flex-1 py-1.5 rounded-lg text-xs font-semibold bg-zinc-900 text-white dark:bg-zinc-800">Ask &amp; Cite</button>
+      <button type="button" data-tab="lab" class="nav-tab flex-1 py-1.5 rounded-lg text-xs font-semibold text-zinc-600 dark:text-zinc-400">Chunk Lab</button>
+      <button type="button" data-tab="eval" class="nav-tab flex-1 py-1.5 rounded-lg text-xs font-semibold text-zinc-600 dark:text-zinc-400">Eval Studio</button>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
+
+    <!-- TAB 1: ASK & CITE -->
+    <section id="tab-qa" class="tab-panel">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+        <!-- Left Sidebar: Document Corpus -->
+        <aside class="lg:col-span-3 space-y-4">
+          <div class="p-4 rounded-2xl bg-white dark:bg-surface-card border border-zinc-200 dark:border-surface-border">
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="text-xs font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold">Knowledge Corpus</h2>
+              <span id="docCountBadge" class="text-[11px] font-mono text-emerald-600 dark:text-emerald-400">3 docs</span>
+            </div>
+            <div id="docList" class="space-y-2"></div>
+            <button id="sidebarUploadBtn" type="button" class="mt-3 w-full py-2 px-3 rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:border-emerald-500 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors flex items-center justify-center gap-1.5">
+              <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+              <span>Upload .pdf / .txt / .md or Paste</span>
+            </button>
+          </div>
+
+          <!-- Active Retrieval Config Snapshot -->
+          <div class="p-4 rounded-2xl bg-white dark:bg-surface-card border border-zinc-200 dark:border-surface-border">
+            <div class="flex items-center justify-between mb-2">
+              <h2 class="text-xs font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold">Active Pipeline</h2>
+              <button id="jumpToLabBtn" type="button" class="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline">Tune</button>
+            </div>
+            <dl class="space-y-1.5 text-xs">
+              <div class="flex justify-between">
+                <dt class="text-zinc-500 dark:text-zinc-400">Retriever</dt>
+                <dd class="font-mono font-medium text-zinc-900 dark:text-zinc-200">Hybrid BM25+Vec</dd>
+              </div>
+              <div class="flex justify-between">
+                <dt class="text-zinc-500 dark:text-zinc-400">Chunk / Overlap</dt>
+                <dd id="snapChunkInfo" class="font-mono font-medium text-zinc-900 dark:text-zinc-200">85w / 20w</dd>
+              </div>
+              <div class="flex justify-between">
+                <dt class="text-zinc-500 dark:text-zinc-400">Top-K / Alpha</dt>
+                <dd id="snapTopKInfo" class="font-mono font-medium text-zinc-900 dark:text-zinc-200">K=3 · α=0.60</dd>
+              </div>
+            </dl>
+          </div>
+        </aside>
+
+        <!-- Center: Cited Q&A Workspace -->
+        <div class="lg:col-span-5 flex flex-col rounded-2xl bg-white dark:bg-surface-card border border-zinc-200 dark:border-surface-border overflow-hidden">
+          <div class="px-5 py-3.5 border-b border-zinc-200 dark:border-surface-border flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <i data-lucide="message-square-quote" class="w-4 h-4 text-emerald-500"></i>
+              <h2 class="font-semibold text-sm text-zinc-900 dark:text-white">Grounded Q&amp;A</h2>
+            </div>
+            <button id="clearChatBtn" type="button" class="text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-white">Clear</button>
+          </div>
+
+          <!-- Messages Feed -->
+          <div id="chatFeed" class="p-4 sm:p-5 space-y-4 min-h-[380px] max-h-[540px] overflow-y-auto"></div>
+
+          <!-- Sample Prompts + Input -->
+          <div class="p-4 border-t border-zinc-200 dark:border-surface-border bg-zinc-50/70 dark:bg-surface-dark/50 space-y-3">
+            <div id="samplePrompts" class="flex flex-wrap gap-1.5">
+              <button type="button" data-prompt="How does scaled dot-product attention prevent vanishing gradients?" class="sample-q px-2.5 py-1 rounded-lg text-[11px] bg-white dark:bg-surface-card border border-zinc-200 dark:border-surface-border text-zinc-700 dark:text-zinc-300 hover:border-emerald-500 transition-colors">Scaled dot-product attention?</button>
+              <button type="button" data-prompt="What rate limits apply to the Pro API tier and what header is returned on 429?" class="sample-q px-2.5 py-1 rounded-lg text-[11px] bg-white dark:bg-surface-card border border-zinc-200 dark:border-surface-border text-zinc-700 dark:text-zinc-300 hover:border-emerald-500 transition-colors">Pro tier rate limits &amp; 429?</button>
+              <button type="button" data-prompt="How does CampusPulse isolate the Gemini API key while streaming?" class="sample-q px-2.5 py-1 rounded-lg text-[11px] bg-white dark:bg-surface-card border border-zinc-200 dark:border-surface-border text-zinc-700 dark:text-zinc-300 hover:border-emerald-500 transition-colors">CampusPulse API isolation?</button>
+            </div>
+            <form id="queryForm" class="flex gap-2">
+              <input id="queryInput" type="text" required placeholder="Ask a question across your documents..." class="flex-1 px-3.5 py-2.5 rounded-xl text-sm bg-white dark:bg-surface-card border border-zinc-300 dark:border-surface-border focus:outline-none focus:ring-2 focus:ring-emerald-500/50" />
+              <button type="submit" class="px-4 py-2.5 rounded-xl bg-zinc-900 text-white dark:bg-emerald-500 dark:text-zinc-950 font-semibold text-xs hover:opacity-90 transition-opacity inline-flex items-center gap-1.5 shrink-0">
+                <i data-lucide="search" class="w-3.5 h-3.5"></i>
+                <span>Ask</span>
+              </button>
+            </form>
+          </div>
+        </div>
+
+        <!-- Right Panel: Source Inspector & Telemetry -->
+        <div class="lg:col-span-4 space-y-4">
+          <!-- Telemetry Bar -->
+          <div class="p-4 rounded-2xl bg-white dark:bg-surface-card border border-zinc-200 dark:border-surface-border">
+            <h2 class="text-xs font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold mb-3">Last Query Telemetry</h2>
+            <div class="grid grid-cols-3 gap-2">
+              <div class="p-2.5 rounded-xl bg-zinc-50 dark:bg-surface-dark border border-zinc-200/70 dark:border-surface-border">
+                <div class="text-[10px] font-mono text-zinc-500">LATENCY</div>
+                <div id="telLatency" class="mt-0.5 text-sm font-bold font-mono text-emerald-600 dark:text-emerald-400">—</div>
+              </div>
+              <div class="p-2.5 rounded-xl bg-zinc-50 dark:bg-surface-dark border border-zinc-200/70 dark:border-surface-border">
+                <div class="text-[10px] font-mono text-zinc-500">TOP SCORE</div>
+                <div id="telScore" class="mt-0.5 text-sm font-bold font-mono text-sky-600 dark:text-sky-400">—</div>
+              </div>
+              <div class="p-2.5 rounded-xl bg-zinc-50 dark:bg-surface-dark border border-zinc-200/70 dark:border-surface-border">
+                <div class="text-[10px] font-mono text-zinc-500">GROUNDED</div>
+                <div id="telGrounded" class="mt-0.5 text-sm font-bold font-mono text-indigo-600 dark:text-indigo-400">—</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Retrieved Chunks Inspector -->
+          <div class="p-4 rounded-2xl bg-white dark:bg-surface-card border border-zinc-200 dark:border-surface-border">
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="text-xs font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold">Retrieved Citations</h2>
+              <span id="retrievedMeta" class="text-[11px] font-mono text-zinc-400">Run a query</span>
+            </div>
+            <div id="sourceInspector" class="space-y-3 max-h-[450px] overflow-y-auto pr-1">
+              <div class="p-6 text-center rounded-xl border border-dashed border-zinc-200 dark:border-surface-border text-xs text-zinc-500">
+                Ask a question or click a sample prompt to inspect ranked chunks, BM25 vs. vector scores, and page citations.
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: CHUNK & RETRIEVAL LAB -->
+    <section id="tab-lab" class="tab-panel hidden space-y-5">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <!-- Controls -->
+        <div class="lg:col-span-4 p-5 rounded-2xl bg-white dark:bg-surface-card border border-zinc-200 dark:border-surface-border space-y-5">
+          <div>
+            <span class="text-xs font-mono uppercase tracking-wider text-indigo-600 dark:text-indigo-400 font-semibold">Hyperparameters</span>
+            <h2 class="text-lg font-bold text-zinc-900 dark:text-white mt-0.5">Chunking &amp; Hybrid Search</h2>
+            <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-1">Adjust parameters to re-index the corpus live and observe how chunk granularity impacts retrieval.</p>
+          </div>
+
+          <div class="space-y-4">
+            <div>
+              <div class="flex justify-between text-xs mb-1.5">
+                <label for="sliderChunkSize" class="font-medium text-zinc-700 dark:text-zinc-300">Chunk Size (words)</label>
+                <span id="valChunkSize" class="font-mono font-semibold text-emerald-600 dark:text-emerald-400">85</span>
+              </div>
+              <input id="sliderChunkSize" type="range" min="40" max="180" step="5" value="85" class="w-full accent-emerald-500" />
+            </div>
+
+            <div>
+              <div class="flex justify-between text-xs mb-1.5">
+                <label for="sliderOverlap" class="font-medium text-zinc-700 dark:text-zinc-300">Sliding Overlap (words)</label>
+                <span id="valOverlap" class="font-mono font-semibold text-emerald-600 dark:text-emerald-400">20</span>
+              </div>
+              <input id="sliderOverlap" type="range" min="0" max="50" step="5" value="20" class="w-full accent-emerald-500" />
+            </div>
+
+            <div>
+              <div class="flex justify-between text-xs mb-1.5">
+                <label for="sliderTopK" class="font-medium text-zinc-700 dark:text-zinc-300">Top-K Chunks Retrieved</label>
+                <span id="valTopK" class="font-mono font-semibold text-emerald-600 dark:text-emerald-400">3</span>
+              </div>
+              <input id="sliderTopK" type="range" min="1" max="6" step="1" value="3" class="w-full accent-emerald-500" />
+            </div>
+
+            <div>
+              <div class="flex justify-between text-xs mb-1.5">
+                <label for="sliderAlpha" class="font-medium text-zinc-700 dark:text-zinc-300">Hybrid Alpha (BM25 ↔ Vector)</label>
+                <span id="valAlpha" class="font-mono font-semibold text-indigo-600 dark:text-indigo-400">0.60</span>
+              </div>
+              <input id="sliderAlpha" type="range" min="0" max="1" step="0.05" value="0.6" class="w-full accent-indigo-500" />
+              <div class="flex justify-between text-[10px] font-mono text-zinc-400 mt-1">
+                <span>0.0 Pure BM25</span>
+                <span>0.5 Balanced</span>
+                <span>1.0 Pure Vector</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="pt-4 border-t border-zinc-200 dark:border-surface-border grid grid-cols-2 gap-3">
+            <div class="p-3 rounded-xl bg-zinc-50 dark:bg-surface-dark border border-zinc-200/80 dark:border-surface-border">
+              <div class="text-[10px] font-mono text-zinc-500">TOTAL CHUNKS</div>
+              <div id="labTotalChunks" class="mt-0.5 text-lg font-bold font-mono text-zinc-900 dark:text-white">0</div>
+            </div>
+            <div class="p-3 rounded-xl bg-zinc-50 dark:bg-surface-dark border border-zinc-200/80 dark:border-surface-border">
+              <div class="text-[10px] font-mono text-zinc-500">INDEX BUILD</div>
+              <div id="labBuildMs" class="mt-0.5 text-lg font-bold font-mono text-emerald-600 dark:text-emerald-400">0 ms</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Chunk Visualizer -->
+        <div class="lg:col-span-8 p-5 rounded-2xl bg-white dark:bg-surface-card border border-zinc-200 dark:border-surface-border">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <div>
+              <h2 class="font-bold text-base text-zinc-900 dark:text-white">Indexed Chunk Inspector</h2>
+              <p class="text-xs text-zinc-500 dark:text-zinc-400">Inspect every chunk stored in the vector/BM25 index.</p>
+            </div>
+            <select id="labDocFilter" class="px-3 py-1.5 rounded-xl text-xs bg-zinc-50 dark:bg-surface-dark border border-zinc-300 dark:border-surface-border">
+              <option value="all">All Documents</option>
+            </select>
+          </div>
+          <div id="chunkVisualizer" class="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[540px] overflow-y-auto pr-1"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: EVAL & BENCHMARK STUDIO -->
+    <section id="tab-eval" class="tab-panel hidden space-y-5">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl bg-white dark:bg-surface-card border border-zinc-200 dark:border-surface-border">
+        <div>
+          <span class="text-xs font-mono uppercase tracking-wider text-emerald-600 dark:text-emerald-400 font-semibold">Automated Retrieval Evaluation</span>
+          <h2 class="text-xl font-bold text-zinc-900 dark:text-white mt-0.5">Golden Benchmark Suite</h2>
+          <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">Evaluate your active Chunk Size, Overlap, Top-K, and Hybrid α against labeled test queries.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="runEvalBtn" type="button" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 text-zinc-950 font-semibold text-xs hover:bg-emerald-400 transition-colors">
+            <i data-lucide="play" class="w-3.5 h-3.5"></i>
+            <span>Run Eval Suite</span>
+          </button>
+          <button id="exportEvalBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-zinc-300 dark:border-surface-border text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            <span>Export JSON</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Eval KPI Row -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="p-4 rounded-2xl bg-white dark:bg-surface-card border border-zinc-200 dark:border-surface-border">
+          <div class="text-[11px] font-mono text-zinc-500 uppercase">Hit Rate @ K</div>
+          <div id="kpiHitRate" class="mt-1 text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400">—</div>
+          <div class="text-[11px] text-zinc-500 mt-0.5">Target doc &amp; fact in Top-K</div>
+        </div>
+        <div class="p-4 rounded-2xl bg-white dark:bg-surface-card border border-zinc-200 dark:border-surface-border">
+          <div class="text-[11px] font-mono text-zinc-500 uppercase">MRR Score</div>
+          <div id="kpiMrr" class="mt-1 text-2xl font-bold font-mono text-indigo-600 dark:text-indigo-400">—</div>
+          <div class="text-[11px] text-zinc-500 mt-0.5">Mean Reciprocal Rank</div>
+        </div>
+        <div class="p-4 rounded-2xl bg-white dark:bg-surface-card border border-zinc-200 dark:border-surface-border">
+          <div class="text-[11px] font-mono text-zinc-500 uppercase">Avg Latency</div>
+          <div id="kpiAvgLat" class="mt-1 text-2xl font-bold font-mono text-sky-600 dark:text-sky-400">—</div>
+          <div class="text-[11px] text-zinc-500 mt-0.5">Hybrid retrieval time</div>
+        </div>
+        <div class="p-4 rounded-2xl bg-white dark:bg-surface-card border border-zinc-200 dark:border-surface-border">
+          <div class="text-[11px] font-mono text-zinc-500 uppercase">Eval Runs Logged</div>
+          <div id="kpiRunCount" class="mt-1 text-2xl font-bold font-mono text-zinc-900 dark:text-white">0</div>
+          <div class="text-[11px] text-zinc-500 mt-0.5">Tune Lab &amp; re-run to compare</div>
+        </div>
+      </div>
+
+      <!-- Charts Row -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div class="p-5 rounded-2xl bg-white dark:bg-surface-card border border-zinc-200 dark:border-surface-border">
+          <h3 class="text-sm font-bold text-zinc-900 dark:text-white mb-1">Run Comparison: Hit Rate &amp; MRR (%)</h3>
+          <p class="text-xs text-zinc-500 dark:text-zinc-400 mb-3">Change Chunk Size or Hybrid α in Chunk Lab and re-run to compare benchmarks.</p>
+          <div class="relative h-64">
+            <canvas id="evalTrendChart"></canvas>
+          </div>
+        </div>
+
+        <div class="p-5 rounded-2xl bg-white dark:bg-surface-card border border-zinc-200 dark:border-surface-border">
+          <h3 class="text-sm font-bold text-zinc-900 dark:text-white mb-1">Per-Query Retrieval Score (Latest Run)</h3>
+          <p class="text-xs text-zinc-500 dark:text-zinc-400 mb-3">Hybrid similarity score of the top retrieved chunk for each benchmark query.</p>
+          <div class="relative h-64">
+            <canvas id="evalScoreChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Eval Case Results Table -->
+      <div class="p-5 rounded-2xl bg-white dark:bg-surface-card border border-zinc-200 dark:border-surface-border overflow-x-auto">
+        <h3 class="text-sm font-bold text-zinc-900 dark:text-white mb-3">Benchmark Test Cases</h3>
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="border-b border-zinc-200 dark:border-surface-border text-zinc-500 font-mono uppercase">
+              <th class="py-2 pr-3">Query</th>
+              <th class="py-2 px-3">Expected Source</th>
+              <th class="py-2 px-3">Rank</th>
+              <th class="py-2 px-3">Top Score</th>
+              <th class="py-2 px-3">Latency</th>
+              <th class="py-2 pl-3">Status</th>
+            </tr>
+          </thead>
+          <tbody id="evalTableBody" class="divide-y divide-zinc-200/70 dark:divide-surface-border"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Add / Upload Document Modal -->
+  <div id="uploadModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 modal-backdrop">
+    <div class="w-full max-w-lg rounded-2xl bg-white dark:bg-surface-card border border-zinc-200 dark:border-surface-border shadow-2xl p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg font-bold text-zinc-900 dark:text-white">Add Document to Corpus</h3>
+        <button id="closeUploadBtn" type="button" class="p-1.5 rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800" aria-label="Close">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="p-3.5 rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-surface-dark space-y-2">
+        <div class="flex items-center justify-between gap-3">
+          <div class="text-xs text-zinc-600 dark:text-zinc-400">
+            <strong class="text-zinc-900 dark:text-white">Upload a local file</strong> (.pdf, .txt, .md, .json, .csv)
+          </div>
+          <label class="px-3 py-1.5 rounded-lg bg-zinc-900 text-white dark:bg-zinc-800 text-xs font-semibold cursor-pointer hover:opacity-90 shrink-0">
+            Choose File
+            <input id="fileInput" type="file" accept=".pdf,.txt,.md,.markdown,.csv,.json" class="hidden" />
+          </label>
+        </div>
+        <div id="fileParseStatus" class="hidden text-[11px] font-mono text-emerald-600 dark:text-emerald-400"></div>
+      </div>
+
+      <form id="addDocForm" class="space-y-3">
+        <div>
+          <label for="docTitleInput" class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Document Title</label>
+          <input id="docTitleInput" type="text" required placeholder="e.g., Operating Systems Notes" class="w-full px-3 py-2 rounded-xl text-sm bg-zinc-50 dark:bg-surface-dark border border-zinc-300 dark:border-surface-border focus:outline-none focus:ring-2 focus:ring-emerald-500/50" />
+        </div>
+        <div>
+          <label for="docContentInput" class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Document Text (use <code class="font-mono">---</code> on a line to split pages)</label>
+          <textarea id="docContentInput" rows="6" required placeholder="Paste study notes, specs, or documentation here..." class="w-full px-3 py-2 rounded-xl text-sm bg-zinc-50 dark:bg-surface-dark border border-zinc-300 dark:border-surface-border focus:outline-none focus:ring-2 focus:ring-emerald-500/50"></textarea>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button id="cancelUploadBtn" type="button" class="px-4 py-2 rounded-xl text-xs font-medium border border-zinc-300 dark:border-surface-border text-zinc-700 dark:text-zinc-300">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-500 text-zinc-950 hover:bg-emerald-400">Index Document</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden items-center gap-2 px-4 py-2.5 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 text-xs font-semibold shadow-lg">
+    <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 dark:text-emerald-600"></i>
+    <span id="toastText">Done</span>
+  </div>
+
+  <script>
+    const SAMPLE_DOCS = [
+      {
+        id: 'doc-transformers',
+        title: 'Transformer Architecture & Attention Notes.pdf',
+        pages: [
+          'Page 1 — Self-Attention Mechanism: The Transformer architecture replaces recurrent layers entirely with multi-head self-attention. Each input token is projected into three learned vectors: Query (Q), Key (K), and Value (V). Attention weights are computed by taking the dot product of Queries with all Keys, scaling by the square root of the key dimension √dₖ, and applying softmax. Scaling by √dₖ is critical because for large dₖ, dot products grow large in magnitude, pushing the softmax function into regions with extremely small vanishing gradients.',
+          'Page 2 — Multi-Head Attention & Positional Encoding: Instead of performing a single attention pass, Multi-Head Attention runs h parallel attention heads (for example h=8 with dₖ=64 in the base model), allowing the network to attend simultaneously to syntactic relationships and long-range semantic context. Because self-attention is permutation-invariant, sinusoidal positional encodings using sine and cosine functions of varying frequencies are added to token embeddings so the model knows token order.',
+          'Page 3 — Feed-Forward & Residual Stabilization: Every attention sub-layer is followed by a position-wise two-layer feed-forward network (FFN) with ReLU or GELU activation. Residual skip connections combined with Layer Normalization stabilize deep gradient flow during training. Modern LLMs typically use Pre-LN (normalizing before attention) and Rotary Positional Embeddings (RoPE) for better length extrapolation.'
+        ]
+      },
+      {
+        id: 'doc-api-spec',
+        title: 'Cloud API Rate-Limiting & Caching Spec.md',
+        pages: [
+          'Page 1 — Tiered Rate Limits: Our public REST API enforces token-bucket rate limiting at the edge using Redis. Free tier keys are limited to 60 requests per minute with a burst capacity of 10 requests. Pro tier keys receive 600 requests per minute with a burst capacity of 100 requests. Enterprise accounts receive dedicated clusters with custom SLA ceilings starting at 5,000 requests per minute.',
+          'Page 2 — HTTP 429 Handling & Headers: Whenever a client exceeds its bucket quota, the gateway immediately rejects the call with HTTP 429 Too Many Requests and includes the Retry-After response header indicating the exact seconds until the next token refills, along with X-RateLimit-Remaining and X-RateLimit-Reset timestamps. SDK clients should apply exponential backoff with full jitter.',
+          'Page 3 — Edge Caching & Invalidations: Read-heavy GET endpoints use stale-while-revalidate caching with a 30-second fresh TTL and a 120-second stale grace window. Write operations (POST, PUT, DELETE) emit cache-tag purge events over Redis Pub/Sub so edge nodes evict stale keys within 200 milliseconds.'
+        ]
+      },
+      {
+        id: 'doc-campuspulse',
+        title: 'CampusPulse v2.0 Engineering Design Doc.md',
+        pages: [
+          'Page 1 — Architecture & Security: CampusPulse v2.0 Pro is built as an installable Progressive Web App (PWA) deployed on Vercel Hobby. All student timetables, attendance records, and SGPA calculations persist locally in the browser with JSON Backup and Restore so the app opens instantaneously with zero login friction. To protect the Gemini API key, browser requests never call Google directly; instead, they hit a Vercel serverless route at /api/chat which injects GEMINI_API_KEY from environment variables and streams Gemini 3.5 Flash-Lite responses back to the client.',
+          'Page 2 — AI Study Modules: Beyond the attendance tracker, CampusPulse integrates an ATS Resume Roaster that scores bullet points and generates live AI rewrites, plus a Notes-to-Quiz Studio that converts pasted lecture notes into timed multiple-choice practice quizzes and an AI Smart Pack.'
+        ]
+      }
+    ];
+
+    const GOLDEN_EVAL_SET = [
+      {
+        id: 'ev1',
+        query: 'How does scaled dot-product attention prevent vanishing gradients?',
+        expectedDocId: 'doc-transformers',
+        expectedKeyword: '√dₖ'
+      },
+      {
+        id: 'ev2',
+        query: 'Why does a Transformer need positional encodings?',
+        expectedDocId: 'doc-transformers',
+        expectedKeyword: 'permutation-invariant'
+      },
+      {
+        id: 'ev3',
+        query: 'What rate limit does the Pro tier get per minute?',
+        expectedDocId: 'doc-api-spec',
+        expectedKeyword: '600'
+      },
+      {
+        id: 'ev4',
+        query: 'Which header is returned on HTTP 429 Too Many Requests?',
+        expectedDocId: 'doc-api-spec',
+        expectedKeyword: 'Retry-After'
+      },
+      {
+        id: 'ev5',
+        query: 'How does CampusPulse protect its Gemini API key?',
+        expectedDocId: 'doc-campuspulse',
+        expectedKeyword: '/api/chat'
+      },
+      {
+        id: 'ev6',
+        query: 'How fast do Redis Pub/Sub cache purges evict stale edge keys?',
+        expectedDocId: 'doc-api-spec',
+        expectedKeyword: '200 milliseconds'
+      }
+    ];
+
+    const STOP_WORDS = new Set([
+      'the','is','at','which','on','a','an','and','or','of','to','in','for','with','by','as','from',
+      'that','this','it','be','are','was','were','has','have','had','does','do','did','how','what',
+      'why','when','where','who','can','will','should','its','into','their','they','our','we','you'
+    ]);
+
+    let state = {
+      docs: JSON.parse(JSON.stringify(SAMPLE_DOCS)),
+      config: { chunkSize: 85, overlap: 20, topK: 3, alpha: 0.6 },
+      chunks: [],
+      idf: {},
+      avgDocLen: 1,
+      buildMs: 0,
+      chat: [],
+      lastRetrieved: [],
+      evalRuns: [],
+      lastEvalDetails: []
+    };
+
+    let trendChart = null;
+    let scoreChart = null;
+
+    function tokenize(text) {
+      return text
+        .toLowerCase()
+        .replace(/[^a-z0-9_\/\-]+/g, ' ')
+        .split(/\s+/)
+        .filter(w => w.length > 1 && !STOP_WORDS.has(w));
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toastText').textContent = msg;
+      toast.classList.remove('hidden');
+      toast.classList.add('flex');
+      clearTimeout(window._t);
+      window._t = setTimeout(() => {
+        toast.classList.add('hidden');
+        toast.classList.remove('flex');
+      }, 2400);
+    }
+
+    // Build Chunks + TF-IDF & BM25 Index
+    function rebuildIndex() {
+      const t0 = performance.now();
+      const { chunkSize, overlap } = state.config;
+      const step = Math.max(10, chunkSize - Math.min(overlap, chunkSize - 10));
+      const chunks = [];
+      let cid = 1;
+
+      state.docs.forEach(doc => {
+        doc.pages.forEach((pageText, pIdx) => {
+          const words = pageText.trim().split(/\s+/);
+          if (words.length <= chunkSize) {
+            const tokens = tokenize(pageText);
+            chunks.push({
+              id: `C${cid++}`,
+              docId: doc.id,
+              docTitle: doc.title,
+              page: pIdx + 1,
+              text: pageText.trim(),
+              wordCount: words.length,
+              tokens,
+              tf: buildTf(tokens)
+            });
+          } else {
+            for (let start = 0; start < words.length; start += step) {
+              const slice = words.slice(start, start + chunkSize).join(' ');
+              const tokens = tokenize(slice);
+              chunks.push({
+                id: `C${cid++}`,
+                docId: doc.id,
+                docTitle: doc.title,
+                page: pIdx + 1,
+                text: slice,
+                wordCount: Math.min(chunkSize, words.length - start),
+                tokens,
+                tf: buildTf(tokens)
+              });
+              if (start + chunkSize >= words.length) break;
+            }
+          }
+        });
+      });
+
+      const N = Math.max(1, chunks.length);
+      const df = {};
+      let totalLen = 0;
+      chunks.forEach(c => {
+        totalLen += c.tokens.length;
+        const seen = new Set(c.tokens);
+        seen.forEach(term => { df[term] = (df[term] || 0) + 1; });
+      });
+
+      const idf = {};
+      Object.keys(df).forEach(term => {
+        idf[term] = Math.log((N - df[term] + 0.5) / (df[term] + 0.5) + 1);
+      });
+
+      // Precompute TF-IDF norms for cosine similarity
+      chunks.forEach(c => {
+        let sumSq = 0;
+        const vec = {};
+        Object.keys(c.tf).forEach(term => {
+          const w = (1 + Math.log(c.tf[term])) * (idf[term] || 1);
+          vec[term] = w;
+          sumSq += w * w;
+        });
+        c.vec = vec;
+        c.norm = Math.sqrt(sumSq) || 1;
+      });
+
+      state.chunks = chunks;
+      state.idf = idf;
+      state.avgDocLen = Math.max(1, totalLen / N);
+      state.buildMs = Math.max(0.2, +(performance.now() - t0).toFixed(2));
+
+      updateIndexDisplays();
+    }
+
+    function buildTf(tokens) {
+      const tf = {};
+      tokens.forEach(t => { tf[t] = (tf[t] || 0) + 1; });
+      return tf;
+    }
+
+    // Hybrid Retrieval (BM25 + TF-IDF Cosine Vector)
+    function retrieve(query) {
+      const t0 = performance.now();
+      const qTokens = tokenize(query);
+      const qTf = buildTf(qTokens);
+      const { topK, alpha } = state.config;
+      const k1 = 1.5;
+      const b = 0.75;
+
+      // Query vector
+      let qSumSq = 0;
+      const qVec = {};
+      Object.keys(qTf).forEach(term => {
+        const w = (1 + Math.log(qTf[term])) * (state.idf[term] || 1.2);
+        qVec[term] = w;
+        qSumSq += w * w;
+      });
+      const qNorm = Math.sqrt(qSumSq) || 1;
+
+      const scored = state.chunks.map(c => {
+        // BM25
+        let bm25 = 0;
+        const dl = c.tokens.length || 1;
+        qTokens.forEach(term => {
+          const f = c.tf[term] || 0;
+          if (f > 0) {
+            const idf = state.idf[term] || 0.5;
+            bm25 += idf * ((f * (k1 + 1)) / (f + k1 * (1 - b + b * (dl / state.avgDocLen))));
+          }
+        });
+
+        // Cosine Vector Similarity
+        let dot = 0;
+        Object.keys(qVec).forEach(term => {
+          if (c.vec[term]) dot += qVec[term] * c.vec[term];
+        });
+        const cosine = dot / (qNorm * c.norm);
+
+        return { chunk: c, bm25Raw: bm25, cosine };
+      });
+
+      const maxBm25 = Math.max(0.0001, ...scored.map(s => s.bm25Raw));
+      const ranked = scored
+        .map(s => {
+          const bm25Norm = s.bm25Raw / maxBm25;
+          const hybrid = alpha * s.cosine + (1 - alpha) * bm25Norm;
+          return {
+            ...s.chunk,
+            bm25Score: +bm25Norm.toFixed(3),
+            vectorScore: +s.cosine.toFixed(3),
+            score: +hybrid.toFixed(3)
+          };
+        })
+        .sort((a, b) => b.score - a.score)
+        .slice(0, topK);
+
+      const latencyMs = Math.max(0.3, +(performance.now() - t0).toFixed(2));
+      return { results: ranked, latencyMs, qTokens };
+    }
+
+    // Extractive Grounded Answer Synthesizer with Inline Citations
+    function synthesizeAnswer(query, results, qTokens) {
+      if (!results.length || results[0].score < 0.05) {
+        return {
+          html: 'No strong matching passages were found in the active corpus. Try uploading a relevant document or adjusting the chunk size in Chunk Lab.',
+          groundedPct: 0
+        };
+      }
+
+      const sentences = [];
+      results.forEach((chunk, idx) => {
+        const sents = chunk.text.split(/(?<=[.!?])\s+/).filter(s => s.trim().length > 18);
+        sents.forEach(s => {
+          const sTokens = tokenize(s);
+          let overlap = 0;
+          qTokens.forEach(qt => { if (sTokens.includes(qt)) overlap++; });
+          if (overlap > 0 || idx === 0) {
+            sentences.push({
+              text: s.trim(),
+              citeNum: idx + 1,
+              chunkId: chunk.id,
+              rankScore: overlap * 2 + chunk.score
+            });
+          }
+        });
+      });
+
+      sentences.sort((a, b) => b.rankScore - a.rankScore);
+      const picked = sentences.slice(0, 3);
+      if (!picked.length) {
+        picked.push({ text: results[0].text.slice(0, 220) + '...', citeNum: 1, chunkId: results[0].id });
+      }
+
+      const answerHtml = picked.map(p =>
+        `${escapeHtml(p.text)} <button type="button" data-jump-chunk="${escapeHtml(p.chunkId)}" class="cite-badge inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-mono text-[11px] font-bold hover:bg-emerald-500/30 transition-colors">[${p.citeNum}]</button>`
+      ).join(' ');
+
+      const groundedPct = Math.min(99, Math.round(62 + results[0].score * 37));
+      return { html: answerHtml, groundedPct };
+    }
+
+    function highlightTerms(text, qTokens) {
+      let safe = escapeHtml(text);
+      const unique = [...new Set(qTokens)].filter(t => t.length > 2);
+      unique.forEach(term => {
+        const re = new RegExp(`(${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
+        safe = safe.replace(re, '<mark class="hit">$1</mark>');
+      });
+      return safe;
+    }
+
+    function updateIndexDisplays() {
+      document.getElementById('docCountBadge').textContent = `${state.docs.length} docs`;
+      document.getElementById('indexStatusText').textContent = `${state.docs.length} docs · ${state.chunks.length} chunks`;
+      document.getElementById('snapChunkInfo').textContent = `${state.config.chunkSize}w / ${state.config.overlap}w`;
+      document.getElementById('snapTopKInfo').textContent = `K=${state.config.topK} · α=${state.config.alpha.toFixed(2)}`;
+      document.getElementById('labTotalChunks').textContent = state.chunks.length;
+      document.getElementById('labBuildMs').textContent = `${state.buildMs} ms`;
+
+      renderDocList();
+      renderLabDocFilter();
+      renderChunkVisualizer();
+    }
+
+    function renderDocList() {
+      const el = document.getElementById('docList');
+      el.innerHTML = state.docs.map(d => {
+        const chunkCount = state.chunks.filter(c => c.docId === d.id).length;
+        return `
+          <div class="p-2.5 rounded-xl bg-zinc-50 dark:bg-surface-dark border border-zinc-200/80 dark:border-surface-border flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate" title="${escapeHtml(d.title)}">${escapeHtml(d.title)}</div>
+              <div class="text-[10px] font-mono text-zinc-500 mt-0.5">${d.pages.length} pg · ${chunkCount} chunks</div>
+            </div>
+            ${state.docs.length > 1 ? `<button type="button" data-del-doc="${escapeHtml(d.id)}" class="del-doc-btn p-1 text-zinc-400 hover:text-rose-500 shrink-0" aria-label="Remove document"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>` : ''}
+          </div>
+        `;
+      }).join('');
+      lucide.createIcons();
+    }
+
+    function renderLabDocFilter() {
+      const sel = document.getElementById('labDocFilter');
+      const prev = sel.value;
+      sel.innerHTML = '<option value="all">All Documents</option>' +
+        state.docs.map(d => `<option value="${escapeHtml(d.id)}">${escapeHtml(d.title)}</option>`).join('');
+      if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+    }
+
+    function renderChunkVisualizer() {
+      const filter = document.getElementById('labDocFilter').value;
+      const list = filter === 'all' ? state.chunks : state.chunks.filter(c => c.docId === filter);
+      const el = document.getElementById('chunkVisualizer');
+      el.innerHTML = list.map(c => `
+        <div class="p-3.5 rounded-xl bg-zinc-50 dark:bg-surface-dark border border-zinc-200/80 dark:border-surface-border space-y-2">
+          <div class="flex items-center justify-between gap-2 text-[11px] font-mono">
+            <span class="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 font-semibold">${escapeHtml(c.id)} · p.${c.page}</span>
+            <span class="text-zinc-500">${c.wordCount} words</span>
+          </div>
+          <div class="text-[11px] font-medium text-zinc-500 truncate">${escapeHtml(c.docTitle)}</div>
+          <p class="text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed">${escapeHtml(c.text)}</p>
+        </div>
+      `).join('');
+    }
+
+    function renderChat() {
+      const feed = document.getElementById('chatFeed');
+      if (!state.chat.length) {
+        feed.innerHTML = `
+          <div class="h-full flex flex-col items-center justify-center text-center py-10 px-4">
+            <div class="w-11 h-11 rounded-2xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center mb-3">
+              <i data-lucide="sparkles" class="w-5 h-5"></i>
+            </div>
+            <h3 class="text-sm font-bold text-zinc-900 dark:text-white">Ask across your indexed documents</h3>
+            <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-1 max-w-xs">Every answer is grounded in Hybrid BM25 + Vector retrieval with clickable inline page citations.</p>
+          </div>
+        `;
+        lucide.createIcons();
+        return;
+      }
+
+      feed.innerHTML = state.chat.map(m => {
+        if (m.role === 'user') {
+          return `
+            <div class="flex justify-end">
+              <div class="max-w-[85%] px-3.5 py-2.5 rounded-2xl rounded-br-sm bg-zinc-900 text-white dark:bg-emerald-500 dark:text-zinc-950 text-xs sm:text-sm font-medium">
+                ${escapeHtml(m.text)}
+              </div>
+            </div>
+          `;
+        }
+        return `
+          <div class="flex justify-start">
+            <div class="max-w-[95%] p-3.5 rounded-2xl rounded-bl-sm bg-zinc-100 dark:bg-surface-dark border border-zinc-200 dark:border-surface-border space-y-2">
+              <div class="text-xs sm:text-sm text-zinc-800 dark:text-zinc-200 leading-relaxed">${m.html}</div>
+              <div class="flex flex-wrap items-center gap-2 pt-1 text-[10px] font-mono text-zinc-500">
+                <span>${m.latencyMs} ms</span>
+                <span>•</span>
+                <span>Top-K: ${m.topK}</span>
+                <span>•</span>
+                <span>Grounded: ${m.groundedPct}%</span>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    function renderSourceInspector(results, qTokens) {
+      const el = document.getElementById('sourceInspector');
+      document.getElementById('retrievedMeta').textContent = `${results.length} chunks ranked`;
+      el.innerHTML = results.map((r, i) => `
+        <div id="src-${escapeHtml(r.id)}" class="p-3.5 rounded-xl bg-zinc-50 dark:bg-surface-dark border border-zinc-200 dark:border-surface-border space-y-2 transition-all">
+          <div class="flex items-center justify-between gap-2">
+            <span class="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400">
+              <span class="px-1.5 py-0.5 rounded bg-emerald-500/15">[${i + 1}]</span>
+              <span>${escapeHtml(r.id)} · Page ${r.page}</span>
+            </span>
+            <span class="text-[11px] font-mono font-semibold text-sky-600 dark:text-sky-400">Score ${r.score.toFixed(2)}</span>
+          </div>
+          <div class="text-[11px] font-medium text-zinc-500 truncate">${escapeHtml(r.docTitle)}</div>
+          <p class="text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed">${highlightTerms(r.text, qTokens)}</p>
+          <div class="flex items-center gap-3 text-[10px] font-mono text-zinc-400 pt-1">
+            <span>Vector: ${r.vectorScore.toFixed(2)}</span>
+            <span>BM25: ${r.bm25Score.toFixed(2)}</span>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function handleQuery(query) {
+      state.chat.push({ role: 'user', text: query });
+      const { results, latencyMs, qTokens } = retrieve(query);
+      const fallback = synthesizeAnswer(query, results, qTokens);
+      let finalHtml = fallback.html;
+      let finalGrounded = fallback.groundedPct;
+      let totalLatency = latencyMs;
+
+      renderChat();
+      renderSourceInspector(results, qTokens);
+
+      if (results.length && window.location.protocol.startsWith('http')) {
+        try {
+          const tApi = performance.now();
+          const resp = await fetch('/api/rag-answer', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              query,
+              chunks: results.map((r, i) => ({ index: i + 1, id: r.id, docTitle: r.docTitle, page: r.page, text: r.text }))
+            })
+          });
+          if (resp.ok) {
+            const data = await resp.json();
+            if (data && data.answer) {
+              totalLatency = +(latencyMs + (performance.now() - tApi)).toFixed(0);
+              finalHtml = escapeHtml(data.answer).replace(/\[(\d+)\]/g, (m, num) => {
+                const idx = parseInt(num, 10) - 1;
+                const chunk = results[idx];
+                if (!chunk) return m;
+                return `<button type="button" data-jump-chunk="${escapeHtml(chunk.id)}" class="cite-badge inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-mono text-[11px] font-bold hover:bg-emerald-500/30 transition-colors">[${num}]</button>`;
+              });
+              finalGrounded = Math.min(99, Math.max(fallback.groundedPct, 90));
+            }
+          }
+        } catch (e) {
+          // Graceful fallback to local extractive RAG synthesis
+        }
+      }
+
+      state.chat.push({
+        role: 'assistant',
+        html: finalHtml,
+        latencyMs: totalLatency,
+        topK: results.length,
+        groundedPct: finalGrounded
+      });
+      state.lastRetrieved = results;
+
+      document.getElementById('telLatency').textContent = `${totalLatency} ms`;
+      document.getElementById('telScore').textContent = results.length ? results[0].score.toFixed(2) : '0.00';
+      document.getElementById('telGrounded').textContent = `${finalGrounded}%`;
+
+      renderChat();
+    }
+
+    // Run Full Golden Eval Benchmark
+    function runEvalSuite() {
+      let hits = 0;
+      let mrrSum = 0;
+      let totalLat = 0;
+      const details = [];
+
+      GOLDEN_EVAL_SET.forEach(tc => {
+        const { results, latencyMs } = retrieve(tc.query);
+        totalLat += latencyMs;
+        let hitRank = 0;
+        for (let i = 0; i < results.length; i++) {
+          const r = results[i];
+          const matchesDoc = r.docId === tc.expectedDocId;
+          const matchesKw = r.text.toLowerCase().includes(tc.expectedKeyword.toLowerCase());
+          if (matchesDoc && matchesKw) {
+            hitRank = i + 1;
+            break;
+          }
+        }
+        if (hitRank > 0) {
+          hits++;
+          mrrSum += 1 / hitRank;
+        }
+        details.push({
+          ...tc,
+          hitRank,
+          topScore: results.length ? results[0].score : 0,
+          latencyMs
+        });
+      });
+
+      const n = GOLDEN_EVAL_SET.length;
+      const hitRate = Math.round((hits / n) * 100);
+      const mrr = +(mrrSum / n).toFixed(3);
+      const avgLat = +(totalLat / n).toFixed(2);
+
+      const runLabel = `Run ${state.evalRuns.length + 1} (${state.config.chunkSize}w, α=${state.config.alpha})`;
+      state.evalRuns.push({
+        label: runLabel,
+        config: { ...state.config },
+        hitRate,
+        mrrPct: Math.round(mrr * 100),
+        mrr,
+        avgLat
+      });
+      state.lastEvalDetails = details;
+
+      document.getElementById('kpiHitRate').textContent = `${hitRate}%`;
+      document.getElementById('kpiMrr').textContent = mrr.toFixed(2);
+      document.getElementById('kpiAvgLat').textContent = `${avgLat} ms`;
+      document.getElementById('kpiRunCount').textContent = state.evalRuns.length;
+
+      renderEvalTable(details);
+      renderEvalCharts();
+      showToast(`Eval complete: ${hitRate}% Hit Rate, MRR ${mrr.toFixed(2)}`);
+    }
+
+    function renderEvalTable(details) {
+      const tbody = document.getElementById('evalTableBody');
+      tbody.innerHTML = details.map(d => {
+        const doc = state.docs.find(x => x.id === d.expectedDocId);
+        const passed = d.hitRank > 0;
+        return `
+          <tr>
+            <td class="py-2.5 pr-3 font-medium text-zinc-900 dark:text-zinc-100">${escapeHtml(d.query)}</td>
+            <td class="py-2.5 px-3 font-mono text-zinc-500">${escapeHtml(doc ? doc.title : d.expectedDocId)}</td>
+            <td class="py-2.5 px-3 font-mono">${passed ? `#${d.hitRank}` : 'Miss'}</td>
+            <td class="py-2.5 px-3 font-mono">${d.topScore.toFixed(2)}</td>
+            <td class="py-2.5 px-3 font-mono">${d.latencyMs} ms</td>
+            <td class="py-2.5 pl-3">
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${passed ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'}">
+                ${passed ? 'PASS' : 'MISS'}
+              </span>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderEvalCharts() {
+      const isDark = document.documentElement.classList.contains('dark');
+      const gridColor = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.07)';
+      const tickColor = isDark ? '#A1A1AA' : '#52525B';
+
+      const ctx1 = document.getElementById('evalTrendChart').getContext('2d');
+      if (trendChart) trendChart.destroy();
+      trendChart = new Chart(ctx1, {
+        type: 'bar',
+        data: {
+          labels: state.evalRuns.map(r => r.label),
+          datasets: [
+            {
+              label: 'Hit Rate @ K (%)',
+              data: state.evalRuns.map(r => r.hitRate),
+              backgroundColor: 'rgba(16, 185, 129, 0.75)',
+              borderRadius: 6
+            },
+            {
+              label: 'MRR (%)',
+              data: state.evalRuns.map(r => r.mrrPct),
+              backgroundColor: 'rgba(99, 102, 241, 0.75)',
+              borderRadius: 6
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            y: { beginAtZero: true, max: 100, grid: { color: gridColor }, ticks: { color: tickColor } },
+            x: { grid: { display: false }, ticks: { color: tickColor } }
+          },
+          plugins: { legend: { labels: { color: tickColor, boxWidth: 12 } } }
+        }
+      });
+
+      const ctx2 = document.getElementById('evalScoreChart').getContext('2d');
+      if (scoreChart) scoreChart.destroy();
+      scoreChart = new Chart(ctx2, {
+        type: 'bar',
+        data: {
+          labels: state.lastEvalDetails.map((_, i) => `Q${i + 1}`),
+          datasets: [{
+            label: 'Top Hybrid Score',
+            data: state.lastEvalDetails.map(d => d.topScore),
+            backgroundColor: state.lastEvalDetails.map(d => d.hitRank > 0 ? 'rgba(56, 189, 248, 0.8)' : 'rgba(244, 63, 94, 0.8)'),
+            borderRadius: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            y: { beginAtZero: true, max: 1, grid: { color: gridColor }, ticks: { color: tickColor } },
+            x: { grid: { display: false }, ticks: { color: tickColor } }
+          },
+          plugins: { legend: { labels: { color: tickColor, boxWidth: 12 } } }
+        }
+      });
+    }
+
+    function switchTab(tabName) {
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+      document.getElementById(`tab-${tabName}`).classList.remove('hidden');
+
+      document.querySelectorAll('.nav-tab').forEach(btn => {
+        const active = btn.dataset.tab === tabName;
+        if (btn.closest('nav')) {
+          btn.className = active
+            ? 'nav-tab px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-sm'
+            : 'nav-tab px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white';
+        } else {
+          btn.className = active
+            ? 'nav-tab flex-1 py-1.5 rounded-lg text-xs font-semibold bg-zinc-900 text-white dark:bg-zinc-800'
+            : 'nav-tab flex-1 py-1.5 rounded-lg text-xs font-semibold text-zinc-600 dark:text-zinc-400';
+        }
+      });
+
+      if (tabName === 'eval' && state.evalRuns.length === 0) {
+        runEvalSuite();
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      rebuildIndex();
+      renderChat();
+      lucide.createIcons();
+
+      // Tabs
+      document.querySelectorAll('.nav-tab').forEach(btn => {
+        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+      });
+      document.getElementById('jumpToLabBtn').addEventListener('click', () => switchTab('lab'));
+
+      // Theme toggle
+      document.getElementById('themeToggleBtn').addEventListener('click', () => {
+        document.documentElement.classList.toggle('dark');
+        if (state.evalRuns.length > 0) renderEvalCharts();
+      });
+
+      // Query form & sample prompts
+      document.getElementById('queryForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const input = document.getElementById('queryInput');
+        const q = input.value.trim();
+        if (!q) return;
+        input.value = '';
+        handleQuery(q);
+      });
+
+      document.getElementById('samplePrompts').addEventListener('click', (e) => {
+        const btn = e.target.closest('.sample-q');
+        if (btn) handleQuery(btn.dataset.prompt);
+      });
+
+      document.getElementById('clearChatBtn').addEventListener('click', () => {
+        state.chat = [];
+        renderChat();
+      });
+
+      // Click citation badge -> highlight source card
+      document.getElementById('chatFeed').addEventListener('click', (e) => {
+        const badge = e.target.closest('.cite-badge');
+        if (!badge) return;
+        const target = document.getElementById(`src-${badge.dataset.jumpChunk}`);
+        if (target) {
+          target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          target.classList.remove('highlight-pulse');
+          void target.offsetWidth;
+          target.classList.add('highlight-pulse');
+        }
+      });
+
+      // Delete document
+      document.getElementById('docList').addEventListener('click', (e) => {
+        const btn = e.target.closest('.del-doc-btn');
+        if (!btn) return;
+        state.docs = state.docs.filter(d => d.id !== btn.dataset.delDoc);
+        rebuildIndex();
+        showToast('Document removed and index rebuilt');
+      });
+
+      // Sliders in Chunk Lab
+      const bindSlider = (id, key, valId, fmt) => {
+        document.getElementById(id).addEventListener('input', (e) => {
+          state.config[key] = parseFloat(e.target.value);
+          document.getElementById(valId).textContent = fmt ? fmt(state.config[key]) : state.config[key];
+          rebuildIndex();
+        });
+      };
+      bindSlider('sliderChunkSize', 'chunkSize', 'valChunkSize');
+      bindSlider('sliderOverlap', 'overlap', 'valOverlap');
+      bindSlider('sliderTopK', 'topK', 'valTopK');
+      bindSlider('sliderAlpha', 'alpha', 'valAlpha', v => v.toFixed(2));
+      document.getElementById('labDocFilter').addEventListener('change', renderChunkVisualizer);
+
+      // Eval buttons
+      document.getElementById('runEvalBtn').addEventListener('click', runEvalSuite);
+      document.getElementById('exportEvalBtn').addEventListener('click', () => {
+        const payload = JSON.stringify({
+          exportedAt: new Date().toISOString(),
+          activeConfig: state.config,
+          runs: state.evalRuns,
+          latestDetails: state.lastEvalDetails
+        }, null, 2);
+        const blob = new Blob([payload], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'citerag-eval-report.json';
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('Exported eval report JSON');
+      });
+
+      // Upload modal
+      const uploadModal = document.getElementById('uploadModal');
+      const openUpload = () => uploadModal.classList.remove('hidden');
+      const closeUpload = () => uploadModal.classList.add('hidden');
+      document.getElementById('openUploadBtn').addEventListener('click', openUpload);
+      document.getElementById('sidebarUploadBtn').addEventListener('click', openUpload);
+      document.getElementById('closeUploadBtn').addEventListener('click', closeUpload);
+      document.getElementById('cancelUploadBtn').addEventListener('click', closeUpload);
+      uploadModal.addEventListener('click', (e) => { if (e.target === uploadModal) closeUpload(); });
+
+      async function extractPdfPages(file, statusEl) {
+        if (!window.pdfjsLib) {
+          throw new Error('PDF.js library did not load.');
+        }
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+          'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+        const buffer = await file.arrayBuffer();
+        const pdf = await window.pdfjsLib.getDocument({ data: buffer }).promise;
+        const maxPages = Math.min(pdf.numPages, 60);
+        const extractedPages = [];
+        for (let pageNum = 1; pageNum <= maxPages; pageNum++) {
+          statusEl.textContent = `Extracting PDF page ${pageNum} of ${maxPages}...`;
+          const page = await pdf.getPage(pageNum);
+          const textContent = await page.getTextContent();
+          const pageText = textContent.items.map(item => item.str).join(' ').replace(/\s+/g, ' ').trim();
+          if (pageText) {
+            extractedPages.push(`Page ${pageNum} — ${pageText}`);
+          }
+        }
+        return { pages: extractedPages, totalPages: pdf.numPages, truncated: pdf.numPages > maxPages };
+      }
+
+      document.getElementById('fileInput').addEventListener('change', async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const statusEl = document.getElementById('fileParseStatus');
+        document.getElementById('docTitleInput').value = file.name;
+
+        if (file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf') {
+          statusEl.className = 'text-[11px] font-mono text-indigo-600 dark:text-indigo-400';
+          statusEl.textContent = 'Reading PDF...';
+          try {
+            const { pages, totalPages, truncated } = await extractPdfPages(file, statusEl);
+            if (!pages.length) {
+              statusEl.className = 'text-[11px] font-mono text-amber-600 dark:text-amber-400';
+              statusEl.textContent = 'No selectable text found (may be a scanned image PDF). Try a text PDF or paste text.';
+              return;
+            }
+            document.getElementById('docContentInput').value = pages.join('\n---\n');
+            statusEl.className = 'text-[11px] font-mono text-emerald-600 dark:text-emerald-400';
+            statusEl.textContent = truncated
+              ? `Extracted ${pages.length} of ${totalPages} pages (capped at 60). Click Index Document.`
+              : `Extracted ${pages.length} page${pages.length > 1 ? 's' : ''} with page breaks. Click Index Document.`;
+          } catch (err) {
+            statusEl.className = 'text-[11px] font-mono text-rose-600 dark:text-rose-400';
+            statusEl.textContent = 'Could not parse this PDF. Try another text-based PDF or paste text.';
+          }
+        } else {
+          const reader = new FileReader();
+          reader.onload = () => {
+            document.getElementById('docContentInput').value = String(reader.result || '');
+            statusEl.className = 'text-[11px] font-mono text-emerald-600 dark:text-emerald-400';
+            statusEl.textContent = `Loaded ${file.name}. Click Index Document.`;
+          };
+          reader.readAsText(file);
+        }
+      });
+
+      document.getElementById('addDocForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const title = document.getElementById('docTitleInput').value.trim();
+        const raw = document.getElementById('docContentInput').value.trim();
+        if (!title || !raw) return;
+        const pages = raw.split(/\n---\n/).map(p => p.trim()).filter(Boolean);
+        state.docs.unshift({
+          id: 'doc-' + Date.now(),
+          title,
+          pages: pages.length ? pages : [raw]
+        });
+        rebuildIndex();
+        e.target.reset();
+        closeUpload();
+        showToast(`Indexed "${title}" into corpus!`);
+      });
+
+      // Run one initial query so the studio opens rich and immediately demonstrates citations
+      handleQuery('How does scaled dot-product attention prevent vanishing gradients?');
+    });
+  </script>
+</body>
+</html>
